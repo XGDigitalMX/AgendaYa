@@ -319,7 +319,7 @@ async function viewPanel() {
       <p class="sub">Plan ${esc(plan.name)} · <span class="pill ${esc(BIZ.status)}">${esc(BIZ.status)}</span></p></div>
       <div class="acts"><a href="${esc(link)}" target="_blank" rel="noopener">Ver mi página</a><button id="copylink">Copiar link</button></div></div>
     ${banner}
-    <div class="tabs" role="tablist" id="tabs">${[["agenda", "Agenda"], ["servicios", "Servicios"], ["equipo", "Profesionales"], ["promos", "Promociones"], ["galeria", "Fotos"], ["perfil", "Perfil"]]
+    <div class="tabs" role="tablist" id="tabs">${[["agenda", "Agenda"], ["servicios", "Servicios"], ["equipo", "Profesionales"], ["promos", "Promociones"], ["galeria", "Fotos"], ["bloqueos", "Bloqueos"], ["perfil", "Perfil"]]
       .map(t => `<button role="tab" data-tab="${t[0]}" aria-selected="${t[0] === TAB}">${t[1]}</button>`).join("")}</div>
     <div id="tab"></div>`;
   $("#copylink").onclick = async () => {
@@ -368,7 +368,7 @@ function viewCreateBusiness() {
 
 function drawTab(plan) {
   const box = $("#tab");
-  const fn = { agenda: tabAgenda, servicios: tabServicios, equipo: tabEquipo, promos: tabPromos, galeria: tabGaleria, perfil: tabPerfil }[TAB];
+  const fn = { agenda: tabAgenda, servicios: tabServicios, equipo: tabEquipo, promos: tabPromos, galeria: tabGaleria, bloqueos: tabBloqueos, perfil: tabPerfil }[TAB];
   fn(box, plan);
 }
 
@@ -399,18 +399,99 @@ async function tabAgenda(box) {
   const acts = a => (a.status === "pendiente" ? `<button data-st="confirmada" data-id="${a.id}">Confirmar</button>` : "") +
     (a.status === "confirmada" ? `<button data-st="completada" data-id="${a.id}">Completar</button>` : "") +
     (a.status !== "cancelada" && a.status !== "completada" ? `<button data-st="cancelada" data-id="${a.id}">Cancelar</button>` : "") +
+    (a.status === "pendiente" || a.status === "confirmada" ? `<button data-reag="${a.id}">Reagendar</button>` : "") +
     `<a href="https://wa.me/${waNum(a.customer_phone)}?text=${encodeURIComponent("Hola " + a.customer_name + ", te escribimos de " + BIZ.name + " por tu cita de " + a.service_name + " el " + fmtDate(a.appt_date) + " a las " + hhmm(a.start_time) + ".")}" target="_blank" rel="noopener">WhatsApp</a>`;
   box.innerHTML = bannerNuevas + tiles + `<div class="card"><div class="head"><h2>${AG_RANGE === "next" ? "Próximas citas" : "Últimos 30 días"}</h2>
     <select id="range" style="width:auto"><option value="next" ${AG_RANGE === "next" ? "selected" : ""}>Próximas</option><option value="past" ${AG_RANGE === "past" ? "selected" : ""}>Historial</option></select></div>
     ${Object.keys(byDay).length ? Object.keys(byDay).map(d => `<h3 style="margin-top:16px">${d === today ? "Hoy" : fmtDate(d)}</h3>` +
       byDay[d].map(a => `<div class="item nophoto"><div><b>${hhmm(a.start_time)}</b> · ${esc(a.customer_name)} <span class="pill ${a.status}">${a.status}</span>${esNueva(a) ? ' <span class="pill" style="background:#ffe9a8;color:#7a5200">Nueva</span>' : ""}<br>
         <small>${esc(a.service_name)} con ${esc(a.staff_name)} · ${money(a.price, cur)}${a.coupon_code ? " · cupón " + esc(a.coupon_code) : ""} · ${esc(a.customer_phone)}</small></div>
-        <div class="acts">${acts(a)}</div></div>`).join("")).join("") : '<p class="empty">No hay citas.</p>'}</div>`;
+        <div class="acts">${acts(a)}</div></div>`).join("")).join("") : '<p class="empty">No hay citas.</p>'}</div><div id="reag-box"></div>`;
   $("#range", box).onchange = e => { AG_RANGE = e.target.value; tabAgenda(box); };
   const mv = $("#marcar-vistas", box); if (mv) mv.onclick = () => { try { localStorage.setItem(vKey, new Date().toISOString()); } catch (e) {} tabAgenda(box); };
   $$("[data-st]", box).forEach(b => b.onclick = async () => {
     const u = await sb.from("appointments").update({ status: b.dataset.st }).eq("id", b.dataset.id);
     if (u.error) toast(msgOf(u.error), true); else tabAgenda(box);
+  });
+  $$("[data-reag]", box).forEach(b => b.onclick = () => {
+    const a = list.find(x => x.id === b.dataset.reag);
+    if (a) abrirReagendar(a, box);
+  });
+}
+
+async function abrirReagendar(a, box) {
+  const cont = $("#reag-box", box);
+  if (!cont) return;
+  if (!a.service_id || !a.staff_id) { toast("Esa cita ya no tiene servicio o profesional activo.", true); return; }
+  const rb = await sb.from("blocked_days").select("block_date,start_time").eq("business_id", BIZ.id).gte("block_date", todayIn(BIZ.timezone));
+  const fullBlocked = new Set((rb.data || []).filter(x => !x.start_time).map(x => x.block_date));
+  const today = todayIn(BIZ.timezone);
+  const days = [];
+  for (let i = 0; days.length < 14 && i < 40; i++) { const d = addDays(today, i); if (!(BIZ.closed_days || []).includes(fromIso(d).getDay()) && !fullBlocked.has(d)) days.push(d); }
+  cont.innerHTML = `<div class="card" style="border:2px solid var(--teal)"><h2>Reagendar cita</h2>
+    <p class="sub">${esc(a.service_name)} con ${esc(a.staff_name)} · Cliente: ${esc(a.customer_name)} · Actual: ${fmtDate(a.appt_date)} ${hhmm(a.start_time)}</p>
+    <label for="rg-date">Nueva fecha</label><select id="rg-date">${days.map(d => `<option value="${d}" ${d === a.appt_date ? "selected" : ""}>${fmtDate(d)}</option>`).join("")}</select>
+    <label for="rg-time">Nueva hora</label><select id="rg-time"><option value="">Cargando…</option></select>
+    <p class="err" id="rg-err" role="alert"></p>
+    <div class="row"><button class="btn" id="rg-go">Guardar nuevo horario</button><button class="btn ghost" id="rg-cancel">Cerrar</button></div></div>`;
+  cont.scrollIntoView({ behavior: "smooth", block: "start" });
+  const sel = $("#rg-date", cont), tsel = $("#rg-time", cont);
+  async function cargarHoras() {
+    tsel.innerHTML = '<option value="">Cargando…</option>';
+    const r = await sb.rpc("get_available_slots", { p_business: BIZ.id, p_staff: a.staff_id, p_service: a.service_id, p_date: sel.value });
+    const slots = (r.data || []).map(x => x.slot);
+    tsel.innerHTML = slots.length ? slots.map(s => `<option value="${hhmm(s)}">${hhmm(s)}</option>`).join("") : '<option value="">Sin horarios libres</option>';
+  }
+  sel.onchange = cargarHoras;
+  $("#rg-cancel", cont).onclick = () => { cont.innerHTML = ""; };
+  $("#rg-go", cont).onclick = async () => {
+    if (!tsel.value) { $("#rg-err", cont).textContent = "Elige una hora disponible."; return; }
+    const r = await sb.rpc("reschedule_appointment", { p_id: a.id, p_date: sel.value, p_time: tsel.value });
+    if (r.error) { $("#rg-err", cont).textContent = msgOf(r.error); return; }
+    toast("Cita reagendada al " + fmtDate(sel.value) + " " + tsel.value);
+    tabAgenda(box);
+  };
+  cargarHoras();
+}
+
+async function tabBloqueos(box) {
+  const today = todayIn(BIZ.timezone);
+  const r = await sb.from("blocked_days").select("*").eq("business_id", BIZ.id).gte("block_date", today).order("block_date").order("start_time");
+  const list = r.data || [];
+  box.innerHTML = `<div class="card"><h2>Bloquear fechas</h2>
+    <p class="sub">En los días y horas bloqueados nadie puede apartar citas: no aparecen como disponibles en tu página. Sirve para festivos, vacaciones o compromisos.</p>
+    <form id="blq" novalidate>
+      <label for="b-date">Fecha</label><input id="b-date" type="date" min="${today}" required>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="b-all" checked style="width:auto"> Todo el día</label>
+      <div id="b-hours" style="display:none;gap:10px;margin-top:6px">
+        <div style="flex:1"><label for="b-from">Desde</label><input id="b-from" type="time" value="09:00"></div>
+        <div style="flex:1"><label for="b-to">Hasta</label><input id="b-to" type="time" value="13:00"></div>
+      </div>
+      <label for="b-reason">Motivo (opcional)</label><input id="b-reason" placeholder="Ej. Día festivo, vacaciones…">
+      <p class="err" id="b-err" role="alert"></p>
+      <div class="row"><button class="btn">Bloquear</button></div>
+    </form></div>
+    <div class="card"><h2>Bloqueos próximos</h2>
+    ${list.length ? list.map(x => `<div class="item nophoto"><div><b>${fmtDate(x.block_date)}</b> · ${x.start_time ? hhmm(x.start_time) + " a " + hhmm(x.end_time) : "Todo el día"}${x.reason ? `<br><small>${esc(x.reason)}</small>` : ""}</div><div class="acts"><button data-delbloq="${x.id}">Quitar</button></div></div>`).join("") : '<p class="empty">No tienes fechas bloqueadas.</p>'}</div>`;
+  const all = $("#b-all", box), hours = $("#b-hours", box);
+  all.onchange = () => { hours.style.display = all.checked ? "none" : "flex"; };
+  $("#blq", box).onsubmit = async ev => {
+    ev.preventDefault();
+    const fecha = $("#b-date", box).value;
+    if (!fecha) { $("#b-err", box).textContent = "Elige la fecha."; return; }
+    const row = { business_id: BIZ.id, block_date: fecha, reason: $("#b-reason", box).value.trim() || null, start_time: null, end_time: null };
+    if (!all.checked) {
+      row.start_time = $("#b-from", box).value; row.end_time = $("#b-to", box).value;
+      if (!row.start_time || !row.end_time || row.end_time <= row.start_time) { $("#b-err", box).textContent = "Revisa las horas: la de fin debe ser después de la de inicio."; return; }
+    }
+    const ins = await sb.from("blocked_days").insert(row);
+    if (ins.error) { $("#b-err", box).textContent = msgOf(ins.error); return; }
+    toast("Fecha bloqueada");
+    tabBloqueos(box);
+  };
+  $$("[data-delbloq]", box).forEach(b => b.onclick = async () => {
+    const d = await sb.from("blocked_days").delete().eq("id", b.dataset.delbloq);
+    if (d.error) toast(msgOf(d.error), true); else tabBloqueos(box);
   });
 }
 
@@ -549,7 +630,7 @@ async function viewPublic(slug) {
   if (B.staff.length === 1) P.staff = B.staff[0];
   const cur = B.currency;
   const today = todayIn(B.timezone);
-  const days = []; for (let i = 0; days.length < 14 && i < 40; i++) { const d = addDays(today, i); if (!(B.closed_days || []).includes(fromIso(d).getDay())) days.push(d); }
+  const days = []; for (let i = 0; days.length < 14 && i < 40; i++) { const d = addDays(today, i); if (!(B.closed_days || []).includes(fromIso(d).getDay()) && !(B.blocked || []).includes(d)) days.push(d); }
   const priceTxt = s => B.show_prices && s.price != null ? money(s.price, cur) : "";
 
   function head() {
