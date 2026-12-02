@@ -327,6 +327,18 @@ async function viewPanel() {
   };
   $$("[data-tab]").forEach(b => b.onclick = () => { TAB = b.dataset.tab; $$("[data-tab]").forEach(x => x.setAttribute("aria-selected", String(x === b))); drawTab(plan); });
   drawTab(plan);
+  if (window.__ayRT !== BIZ.id) {
+    window.__ayRT = BIZ.id;
+    try { sb.removeAllChannels(); } catch (e) {}
+    sb.channel("citas-" + BIZ.id)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "appointments", filter: "business_id=eq." + BIZ.id }, payload => {
+        const a = payload.new || {};
+        toast("🆕 Nueva cita: " + (a.service_name || "") + " — " + (a.appt_date || "") + " " + hhmm(a.start_time));
+        try { if (navigator.vibrate) navigator.vibrate(200); } catch (e) {}
+        const bx = $("#tab"); if (bx && TAB === "agenda") tabAgenda(bx);
+      })
+      .subscribe();
+  }
 }
 
 async function createPending() {
@@ -369,6 +381,12 @@ async function tabAgenda(box) {
   const r = await q;
   if (r.error) { box.innerHTML = '<p class="err">' + esc(msgOf(r.error)) + "</p>"; return; }
   const list = r.data, cur = BIZ.currency;
+  const vKey = "agendaya-visto-" + BIZ.id;
+  let visto = null;
+  try { visto = localStorage.getItem(vKey); if (!visto) { visto = new Date().toISOString(); localStorage.setItem(vKey, visto); } } catch (e) {}
+  const esNueva = a => !!visto && !!a.created_at && a.created_at > visto && a.status !== "cancelada";
+  const nuevas = list.filter(esNueva);
+  const bannerNuevas = (AG_RANGE === "next" && nuevas.length) ? `<div class="card warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔔 Tienes <b>${nuevas.length}</b> cita${nuevas.length === 1 ? "" : "s"} nueva${nuevas.length === 1 ? "" : "s"} desde tu última visita.</span><button class="btn sm" id="marcar-vistas">Marcar como vistas</button></div>` : "";
   const live = a => a.status !== "cancelada";
   const hoy = list.filter(a => a.appt_date === today && live(a));
   const tiles = AG_RANGE === "next" ? `<div class="tiles">
@@ -382,13 +400,14 @@ async function tabAgenda(box) {
     (a.status === "confirmada" ? `<button data-st="completada" data-id="${a.id}">Completar</button>` : "") +
     (a.status !== "cancelada" && a.status !== "completada" ? `<button data-st="cancelada" data-id="${a.id}">Cancelar</button>` : "") +
     `<a href="https://wa.me/${waNum(a.customer_phone)}?text=${encodeURIComponent("Hola " + a.customer_name + ", te escribimos de " + BIZ.name + " por tu cita de " + a.service_name + " el " + fmtDate(a.appt_date) + " a las " + hhmm(a.start_time) + ".")}" target="_blank" rel="noopener">WhatsApp</a>`;
-  box.innerHTML = tiles + `<div class="card"><div class="head"><h2>${AG_RANGE === "next" ? "Próximas citas" : "Últimos 30 días"}</h2>
+  box.innerHTML = bannerNuevas + tiles + `<div class="card"><div class="head"><h2>${AG_RANGE === "next" ? "Próximas citas" : "Últimos 30 días"}</h2>
     <select id="range" style="width:auto"><option value="next" ${AG_RANGE === "next" ? "selected" : ""}>Próximas</option><option value="past" ${AG_RANGE === "past" ? "selected" : ""}>Historial</option></select></div>
     ${Object.keys(byDay).length ? Object.keys(byDay).map(d => `<h3 style="margin-top:16px">${d === today ? "Hoy" : fmtDate(d)}</h3>` +
-      byDay[d].map(a => `<div class="item nophoto"><div><b>${hhmm(a.start_time)}</b> · ${esc(a.customer_name)} <span class="pill ${a.status}">${a.status}</span><br>
+      byDay[d].map(a => `<div class="item nophoto"><div><b>${hhmm(a.start_time)}</b> · ${esc(a.customer_name)} <span class="pill ${a.status}">${a.status}</span>${esNueva(a) ? ' <span class="pill" style="background:#ffe9a8;color:#7a5200">Nueva</span>' : ""}<br>
         <small>${esc(a.service_name)} con ${esc(a.staff_name)} · ${money(a.price, cur)}${a.coupon_code ? " · cupón " + esc(a.coupon_code) : ""} · ${esc(a.customer_phone)}</small></div>
         <div class="acts">${acts(a)}</div></div>`).join("")).join("") : '<p class="empty">No hay citas.</p>'}</div>`;
   $("#range", box).onchange = e => { AG_RANGE = e.target.value; tabAgenda(box); };
+  const mv = $("#marcar-vistas", box); if (mv) mv.onclick = () => { try { localStorage.setItem(vKey, new Date().toISOString()); } catch (e) {} tabAgenda(box); };
   $$("[data-st]", box).forEach(b => b.onclick = async () => {
     const u = await sb.from("appointments").update({ status: b.dataset.st }).eq("id", b.dataset.id);
     if (u.error) toast(msgOf(u.error), true); else tabAgenda(box);
