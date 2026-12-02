@@ -296,9 +296,11 @@ async function viewPanel() {
   if (r.error) throw r.error;
   let b = r.data;
   if (!b) {
-    if (ISADMIN) { location.hash = "#/admin"; return; }
     b = await createPending();
-    if (!b) return viewCreateBusiness();
+    if (!b) {
+      if (ISADMIN) { location.hash = "#/admin"; return; }
+      return viewCreateBusiness();
+    }
   }
   BIZ = b;
   if (!planCache.list) { const p = await sb.from("plans").select("*"); planCache.list = p.data || []; }
