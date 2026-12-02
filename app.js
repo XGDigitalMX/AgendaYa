@@ -536,7 +536,7 @@ async function viewPublic(slug) {
     const initial = esc((B.name || "?").trim().charAt(0).toUpperCase());
     return `<div class="cover" ${B.cover_url ? `style="background-image:url('${esc(B.cover_url)}')"` : ""}></div>
       <div class="biz-head">${B.logo_url ? `<img class="logo" src="${esc(B.logo_url)}" alt="">` : `<div class="logo ph">${initial}</div>`}<div><h1>${esc(B.name)}</h1></div></div>
-      <p class="sub" style="margin-top:10px">${esc(B.description || "")}${B.address ? `<br>${esc(B.address)}` : ""}${B.phone ? ` · ${esc(B.phone)}` : ""}<br>Horario: ${B.open_time} a ${B.close_time}</p>`;
+      <p class="sub" style="margin-top:10px">${esc(B.description || "")}${B.address ? `<br>${esc(B.address)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((B.name || "") + " " + B.address)}" target="_blank" rel="noopener">📍 Cómo llegar</a>` : ""}${B.phone ? ` · ${esc(B.phone)}` : ""}<br>Horario: ${B.open_time} a ${B.close_time}</p>`;
   }
   function gallery() {
     return B.gallery.length ? `<div class="card" style="margin-top:20px"><h2>Fotos</h2><div class="photos">${B.gallery.map(g => `<img src="${esc(g.photo_url)}" alt="${esc(g.caption || "")}" loading="lazy">`).join("")}</div></div>` : "";
