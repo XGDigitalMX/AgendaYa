@@ -60,6 +60,32 @@ async function renderNav() {
 }
 
 /* ===================== Rutas ===================== */
+/* ============ Restablecer contraseña (enlace del correo) ============ */
+function viewResetPassword() {
+  app.innerHTML = `<div class="card" style="max-width:460px"><h2>Nueva contraseña</h2>
+    <form id="rp" novalidate>
+      <label for="rp-1">Nueva contraseña</label>
+      <div style="display:flex;gap:6px;align-items:center"><input id="rp-1" type="password" minlength="6" required style="flex:1"><button type="button" class="btn ghost sm" id="rp-eye" title="Mostrar u ocultar">👁</button></div>
+      <label for="rp-2">Confírmala</label><input id="rp-2" type="password" minlength="6" required>
+      <p class="err" id="rp-err" role="alert"></p>
+      <div class="row"><button class="btn">Guardar contraseña</button></div>
+    </form></div>`;
+  $("#rp-eye").onclick = () => { const t = $("#rp-1").type === "password" ? "text" : "password"; $("#rp-1").type = t; $("#rp-2").type = t; };
+  $("#rp").onsubmit = async ev => {
+    ev.preventDefault();
+    const p1 = $("#rp-1").value, p2 = $("#rp-2").value;
+    if (p1.length < 6) { $("#rp-err").textContent = "La contraseña necesita al menos 6 caracteres."; return; }
+    if (p1 !== p2) { $("#rp-err").textContent = "Las contraseñas no coinciden."; return; }
+    const r = await sb.auth.updateUser({ password: p1 });
+    if (r.error) { $("#rp-err").textContent = msgOf(r.error); return; }
+    await sb.auth.signOut();
+    toast("Contraseña actualizada. Entra con tu nueva contraseña.");
+    location.hash = "#/";
+    route();
+  };
+}
+if (sb) sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") viewResetPassword(); });
+
 async function route() {
   window.scrollTo(0, 0);
   if (!configured) return viewSetup();
@@ -99,11 +125,23 @@ async function viewHome() {
         <label for="a-slug">Tu link de reservas</label><input id="a-slug" autocapitalize="none" required>
         <p class="hint" id="slug-hint"></p>` : ""}
         <label for="a-mail">Correo</label><input id="a-mail" type="email" autocomplete="email" required>
-        <label for="a-pass">Contraseña</label><input id="a-pass" type="password" minlength="6" autocomplete="${mode === "signup" ? "new-password" : "current-password"}" required>
+        <label for="a-pass">Contraseña</label>
+        <div style="display:flex;gap:6px;align-items:center"><input id="a-pass" type="password" minlength="6" autocomplete="${mode === "signup" ? "new-password" : "current-password"}" required style="flex:1"><button type="button" class="btn ghost sm" id="eye" title="Mostrar u ocultar la contraseña">👁</button></div>
+        ${mode === "signup" ? `<label for="a-pass2">Confirma tu contraseña</label><input id="a-pass2" type="password" minlength="6" autocomplete="new-password" required>` : ""}
         ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${info ? `<p class="hint" role="status">${esc(info)}</p>` : ""}
         <div class="row"><button class="btn" id="go">${mode === "signup" ? "Crear cuenta (14 días gratis)" : "Entrar"}</button></div>
+        ${mode === "login" ? `<p class="hint" style="margin-top:10px"><button type="button" class="btn ghost sm" id="forgot">¿Olvidaste tu contraseña?</button></p>` : ""}
       </form></div>`;
     $$("[data-mode]").forEach(b => b.onclick = () => { mode = b.dataset.mode; error = ""; info = ""; draw(); });
+    const eye = $("#eye"); if (eye) eye.onclick = () => { const t = $("#a-pass").type === "password" ? "text" : "password"; $("#a-pass").type = t; const p2 = $("#a-pass2"); if (p2) p2.type = t; };
+    const fg = $("#forgot"); if (fg) fg.onclick = async () => {
+      const email = $("#a-mail").value.trim();
+      if (!email) { error = "Escribe tu correo y vuelve a tocar el botón."; draw(); return; }
+      fg.disabled = true;
+      const r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      if (r.error) { error = msgOf(r.error); } else { info = "Te enviamos un correo para restablecer tu contraseña. Ábrelo y sigue el enlace."; error = ""; }
+      draw();
+    };
     const biz = $("#a-biz"), slug = $("#a-slug");
     if (biz) {
       let touched = false;
@@ -127,6 +165,7 @@ async function viewHome() {
           if (name.length < 2) throw new Error("Escribe el nombre del negocio.");
           if (sl.length < 3) throw new Error("El link debe tener al menos 3 letras o números.");
           if (password.length < 6) throw new Error("La contraseña necesita al menos 6 caracteres.");
+          if ($("#a-pass2").value !== password) throw new Error("Las contraseñas no coinciden.");
           const r = await sb.auth.signUp({ email, password });
           if (r.error) throw r.error;
           try { localStorage.setItem("agendaya-pending", JSON.stringify({ name, slug: sl })); } catch (e) {}
