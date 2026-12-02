@@ -22,6 +22,7 @@ const addDays = (s, n) => { const d = fromIso(s); d.setDate(d.getDate() + n); re
 const fmtDate = s => { const d = fromIso(s); return DIAS[d.getDay()] + " " + d.getDate() + " " + MESES[d.getMonth()]; };
 const hhmm = t => String(t || "").slice(0, 5);
 const digits = s => String(s || "").replace(/\D/g, "");
+const waNum = s => { const d = digits(s); if (d.length === 10) return "52" + d; return d; };
 function todayIn(tz) {
   try { return new Date().toLocaleDateString("en-CA", { timeZone: tz || undefined }); }
   catch (e) { return isoOf(new Date()); }
@@ -380,7 +381,7 @@ async function tabAgenda(box) {
   const acts = a => (a.status === "pendiente" ? `<button data-st="confirmada" data-id="${a.id}">Confirmar</button>` : "") +
     (a.status === "confirmada" ? `<button data-st="completada" data-id="${a.id}">Completar</button>` : "") +
     (a.status !== "cancelada" && a.status !== "completada" ? `<button data-st="cancelada" data-id="${a.id}">Cancelar</button>` : "") +
-    `<a href="https://wa.me/${digits(a.customer_phone)}" target="_blank" rel="noopener">WhatsApp</a>`;
+    `<a href="https://wa.me/${waNum(a.customer_phone)}?text=${encodeURIComponent("Hola " + a.customer_name + ", te escribimos de " + BIZ.name + " por tu cita de " + a.service_name + " el " + fmtDate(a.appt_date) + " a las " + hhmm(a.start_time) + ".")}" target="_blank" rel="noopener">WhatsApp</a>`;
   box.innerHTML = tiles + `<div class="card"><div class="head"><h2>${AG_RANGE === "next" ? "Próximas citas" : "Últimos 30 días"}</h2>
     <select id="range" style="width:auto"><option value="next" ${AG_RANGE === "next" ? "selected" : ""}>Próximas</option><option value="past" ${AG_RANGE === "past" ? "selected" : ""}>Historial</option></select></div>
     ${Object.keys(byDay).length ? Object.keys(byDay).map(d => `<h3 style="margin-top:16px">${d === today ? "Hoy" : fmtDate(d)}</h3>` +
@@ -557,7 +558,7 @@ async function viewPublic(slug) {
       return `<div class="card ok"><h2>Cita agendada</h2><dl class="sum"><dt>Servicio</dt><dd>${esc(a.service)} (${a.duration} min)</dd><dt>Con</dt><dd>${esc(a.staff)}</dd>
         <dt>Cuándo</dt><dd>${fmtDate(a.date)}, ${a.time}</dd>${B.show_prices ? `<dt>Total</dt><dd>${money(a.price, cur)}${a.discount > 0 ? " (descuento " + money(a.discount, cur) + ")" : ""}</dd>` : ""}</dl>
         <p class="hint">Guarda estos datos. Si necesitas cambiar tu cita, avisa al negocio.</p>
-        <div class="row">${B.phone ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${digits(B.phone)}?text=${encodeURIComponent(wa)}">Avisar por WhatsApp</a>` : ""}<button class="btn ghost" id="again">Agendar otra cita</button></div></div>`;
+        <div class="row">${B.phone ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${waNum(B.phone)}?text=${encodeURIComponent(wa)}">Avisar por WhatsApp</a>` : ""}<button class="btn ghost" id="again">Agendar otra cita</button></div></div>`;
     }
     const bar = `<div class="steps" aria-hidden="true">${[1, 2, 3, 4].map(i => `<span class="${i <= P.step ? "on" : ""}"></span>`).join("")}</div>`;
     let h = "";
